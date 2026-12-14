@@ -5,64 +5,109 @@ import com.atc.verify.ScheduleValidator.ValidationResult;
 
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
-
 import java.awt.*;
 import java.util.List;
 
-public class LiveEvidencePanel extends JPanel{
-    private final JLabel statusLabel = new JLabel("NOT RUNNING", SwingConstants.CENTER);
+public class LiveEvidencePanel extends JPanel {
+    private final JLabel statusLabel = new JLabel("READY", SwingConstants.CENTER);
     private final JLabel totalDelayLabel = new JLabel("0 s");
     private final JLabel maxDelayLabel = new JLabel("0 s");
     private final JLabel executionTimeLabel = new JLabel("0.000 ms");
     private final JLabel memoryLabel = new JLabel("0.00 MB");
     private final JTextArea logArea = new JTextArea(10, 25);
+    private static final String NL = "\n";
 
-    public LiveEvidencePanel(){
-        setLayout(new BorderLayout(10,10));
-        setPreferredSize(new Dimension(320,500));
+    // High-contrast colors
+    private static final Color BG_READY   = new Color(34, 197, 94);   // green-500
+    private static final Color BG_CONFLICT = new Color(239, 68, 68);  // red-500
+    private static final Color FG_TEXT    = Color.WHITE;
+
+    public LiveEvidencePanel() {
+        setLayout(new BorderLayout(10, 10));
+        setPreferredSize(new Dimension(360, 520));
+        setBackground(Color.WHITE);
         setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createEtchedBorder(), "LIVE EVIDENCE", TitledBorder.CENTER, TitledBorder.TOP, new Font("SansSerif", Font.BOLD, 12)));
+                BorderFactory.createLineBorder(new Color(148, 163, 184)), "LIVE EVIDENCE",
+                TitledBorder.CENTER, TitledBorder.TOP, new Font("SansSerif", Font.BOLD, 14)));
 
-        JPanel metricsPanel = new JPanel(new GridLayout(5, 2, 5, 8));
-        metricsPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        // ---- Metrics panel: label - value pairs in aligned rows ----
+        JPanel metricsPanel = new JPanel();
+        metricsPanel.setLayout(new BoxLayout(metricsPanel, BoxLayout.Y_AXIS));
+        metricsPanel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        metricsPanel.setBackground(Color.WHITE);
 
+        // Status row: full-width label + value badge
+        JPanel statusRow = new JPanel(new BorderLayout(8, 0));
+        statusRow.setBackground(Color.WHITE);
+        statusRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        JLabel statusCaption = new JLabel("Schedule Status:");
+        statusCaption.setFont(new Font("SansSerif", Font.BOLD, 13));
+        statusCaption.setForeground(new Color(15, 23, 42));
         statusLabel.setOpaque(true);
-        statusLabel.setBackground(Color.LIGHT_GRAY);
-        statusLabel.setFont(new Font("SansSerif", Font.BOLD,14));
+        statusLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
+        statusLabel.setForeground(FG_TEXT);
+        statusLabel.setBackground(BG_READY);
+        statusLabel.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+        statusLabel.setPreferredSize(new Dimension(120, 24));
+        statusRow.add(statusCaption, BorderLayout.WEST);
+        statusRow.add(statusLabel, BorderLayout.EAST);
+        metricsPanel.add(statusRow);
+        metricsPanel.add(Box.createVerticalStrut(8));
 
-        metricsPanel.add(new JLabel("Schedule Status:"));
-        metricsPanel.add(totalDelayLabel);
-
-        metricsPanel.add(new JLabel("Delay Total: "));
-        metricsPanel.add(totalDelayLabel);
-
-        metricsPanel.add(new JLabel("Maximum Delay: "));
-        metricsPanel.add(maxDelayLabel);
-
-        metricsPanel.add(new JLabel("Running Time:"));
-        metricsPanel.add(executionTimeLabel);
-
-        metricsPanel.add(new JLabel("RAM:"));
-        metricsPanel.add(memoryLabel);
+        addMetricRow(metricsPanel, "Delay Total:", totalDelayLabel);
+        addMetricRow(metricsPanel, "Maximum Delay:", maxDelayLabel);
+        addMetricRow(metricsPanel, "Running Time:", executionTimeLabel);
+        addMetricRow(metricsPanel, "RAM:", memoryLabel);
 
         add(metricsPanel, BorderLayout.NORTH);
 
+        // ---- Incidents log with wrap text and real newlines ----
         logArea.setEditable(false);
-        logArea.setFont(new Font("Monospaced", Font.PLAIN, 11));
+        logArea.setFont(new Font("Monospaced", Font.PLAIN, 12));
+        logArea.setLineWrap(true);
+        logArea.setWrapStyleWord(true);
+        logArea.setBackground(Color.WHITE);
+        logArea.setForeground(new Color(15, 23, 42));
         JScrollPane scrollPane = new JScrollPane(logArea);
-        scrollPane.setBorder(BorderFactory.createTitledBorder("Incidents"));
+        scrollPane.setBorder(BorderFactory.createTitledBorder(
+                BorderFactory.createLineBorder(new Color(148, 163, 184)), "Incidents",
+                TitledBorder.LEFT, TitledBorder.TOP, new Font("SansSerif", Font.BOLD, 13)));
         add(scrollPane, BorderLayout.CENTER);
     }
-    public void updateMetrics(String algoName, List<FlightRequest> results, ValidationResult validation, double timeMs, double memoryMb){
-        if(validation.isValid()){
-            statusLabel.setText("YES (0 CONFLICT");
-            statusLabel.setBackground(new Color(40, 167, 69));
-            statusLabel.setForeground(Color.WHITE);
-        }else{
-            statusLabel.setText("NO(CONFLICT)");
-            statusLabel.setBackground(new Color(220, 53, 69));
-            statusLabel.setForeground(Color.WHITE);
+
+    private void addMetricRow(JPanel panel, String labelText, JLabel valueLabel) {
+        JPanel row = new JPanel(new BorderLayout(8, 0));
+        row.setBackground(Color.WHITE);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
+
+        JLabel label = new JLabel(labelText);
+        label.setFont(new Font("SansSerif", Font.BOLD, 12));
+        label.setForeground(new Color(15, 23, 42));
+        label.setPreferredSize(new Dimension(110, 20)); // fixed width so labels align
+
+        valueLabel.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        valueLabel.setForeground(new Color(15, 23, 42));
+        valueLabel.setHorizontalAlignment(SwingConstants.LEFT);
+
+        row.add(label, BorderLayout.WEST);
+        row.add(valueLabel, BorderLayout.CENTER);
+        panel.add(row);
+        panel.add(Box.createVerticalStrut(6));
+    }
+
+    public void updateMetrics(String algoName, List<FlightRequest> results, ValidationResult validation, double timeMs, double memoryMb) {
+        // Status
+        if (validation.isValid()) {
+            long scheduledCount = results.stream().filter(f -> f.getStatus() == FlightRequest.FlightStatus.SCHEDULED).count();
+            statusLabel.setText("SCHEDULED " + scheduledCount);
+            statusLabel.setBackground(BG_READY);
+            statusLabel.setForeground(FG_TEXT);
+        } else {
+            statusLabel.setText("CONFLICT");
+            statusLabel.setBackground(BG_CONFLICT);
+            statusLabel.setForeground(FG_TEXT);
         }
+
         int totalDelay = results.stream().mapToInt(FlightRequest::getDelay).sum();
         int maxDelay = results.stream().mapToInt(FlightRequest::getDelay).max().orElse(0);
 
@@ -71,26 +116,47 @@ public class LiveEvidencePanel extends JPanel{
         executionTimeLabel.setText(String.format("%.3f ms", timeMs));
         memoryLabel.setText(String.format("%.2f MB", memoryMb));
 
+        // Build log with real newlines (System.lineSeparator())
         StringBuilder sb = new StringBuilder();
-        sb.append("=== ").append(algoName).append(" ===\\n");
-        sb.append("Number of handling flights: ").append(results.size()).append("\\n");
+        sb.append("=== ").append(algoName).append(" ===").append(NL);
+        sb.append("Number of handling flights: ").append(results.size()).append(NL);
+        if (algoName.contains("Emergency Added")) {
+            sb.append("[EVENT] EMERGENCY injected").append(NL);
+        }
+        if (algoName.contains("RWY 1 CLOSED")) {
+            sb.append("[EVENT] RUNWAY CLOSED: RWY-01").append(NL);
+        } else if (algoName.contains("RWY 1 OPEN")) {
+            sb.append("[EVENT] RUNWAY OPEN: RWY-01").append(NL);
+        }
+        if (algoName.contains("BAD WEATHER 1.5x")) {
+            sb.append("[EVENT] BAD WEATHER (1.5x)").append(NL);
+        } else if (algoName.contains("NORMAL WEATHER 1.0x")) {
+            sb.append("[EVENT] NORMAL WEATHER (1.0x)").append(NL);
+        }
 
         if (!validation.isValid()) {
-            sb.append("\\n[WARNING ALERT!]:\\n");
+            sb.append(NL).append("[WARNING ALERT!]:").append(NL);
             for (String msg : validation.getViolationMessages()) {
-                sb.append("• ").append(msg).append("\\n");
+                sb.append("• ").append(msg).append(NL);
             }
-        }else{
-            sb.append("✓ Absolutely 0 error of safe distance!\\n");
+        } else {
+            sb.append("[OK] Absolutely 0 error of safe distance!").append(NL);
         }
-        sb.append("\\n[LIST OF DELAYS/ REJECTED]:\\n");
+        sb.append(NL).append("[LIST OF DELAYS / REJECTED]:").append(NL);
         for (FlightRequest f : results) {
+            if (f.getPriority() == FlightRequest.Priority.EMERGENCY) {
+                sb.append("[EMERGENCY] ").append(f.getFlightId()).append(": ")
+                        .append(f.getStatus()).append(NL);
+            }
             if (f.getStatus() == FlightRequest.FlightStatus.REJECTED) {
-                sb.append("❌ ").append(f.getFlightId()).append(": Rejected(Over Max Delay))\\n");
-            }else if(f.getDelay()>0) {
-                sb.append("⚠️ ").append(f.getFlightId()).append(": Trễ ").append(f.getDelay()).append("s\\n");
+                sb.append("[X] ").append(f.getFlightId()).append(": Rejected (Over Max Delay)").append(NL);
+            } else if (f.getDelay() > 0) {
+                sb.append("[!] ").append(f.getFlightId()).append(": Delay ").append(f.getDelay()).append("s").append(NL);
             }
         }
         logArea.setText(sb.toString());
+        logArea.setCaretPosition(0);
+        revalidate();
+        repaint();
     }
 }

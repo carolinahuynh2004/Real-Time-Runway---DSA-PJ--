@@ -6,14 +6,14 @@ import com.atc.model.SeparationMatrix;
 import java.util.*;
 
 public class BaselineGreedyScheduler implements RunwayScheduler{
+    private static final int APPROACH_LEAD_TIME = 8;
 
     @Override 
     public List<FlightRequest> schedule(List<FlightRequest> flights, List<Runway> runways, SeparationMatrix matrix){
         if (runways.isEmpty() || flights.isEmpty())
             return flights;
-        //sap xep danh sach flight theo targettime tang dan(FIFO)
-        List<FlightRequest> sortedFlights = new ArrayList<>(flights);
-        sortedFlights.sort(Comparator.comparingInt(FlightRequest::getTargetTime));
+        // FIFO follows the request order supplied by the queue, not target time.
+        List<FlightRequest> orderedFlights = new ArrayList<>(flights);
 
         //luu lai thoi diem ket thuc gan nhat cua tung duong bang va chuyen bay tren duong bang do
         Map<String, Integer> runwayAvailableTime = new HashMap<>();
@@ -22,7 +22,9 @@ public class BaselineGreedyScheduler implements RunwayScheduler{
         for(Runway r: runways){
             runwayAvailableTime.put(r.getRunwayId(),0);
         }
-        for(FlightRequest f: sortedFlights){
+        int nextFifoTime = 0;
+        FlightRequest previousScheduledFlight = null;
+        for(FlightRequest f: orderedFlights){
             String bestRunwayId = null;
             int earliestScheduledTime = Integer.MAX_VALUE;
 
@@ -34,7 +36,17 @@ public class BaselineGreedyScheduler implements RunwayScheduler{
                 FlightRequest prevFlight = lastFlightOnRunway.get(r.getRunwayId());
                 int minSeparation = (prevFlight !=null) ? matrix.getRequiredSeparation(prevFlight, f) : 0;
 
-                int earliestPossible = Math.max(f.getTargetTime(), runwayAvailableTime.get(r.getRunwayId()) + minSeparation);
+                // Across the whole FIFO, leave enough time for the previous flight
+                // to clear the runway and for the next approach animation to begin.
+                // Matrix separation remains enforced per runway below.
+                int fifoSeparation = previousScheduledFlight == null ? 0
+                        : getOccupancyTime(previousScheduledFlight) + APPROACH_LEAD_TIME;
+                int earliestPossible = Math.max(nextFifoTime,
+                        Math.max(f.getTargetTime(), runwayAvailableTime.get(r.getRunwayId()) + minSeparation));
+                if (previousScheduledFlight != null) {
+                    earliestPossible = Math.max(earliestPossible,
+                            previousScheduledFlight.getScheduledTime() + fifoSeparation);
+                }
 
                 if(earliestPossible < earliestScheduledTime){
                     earliestScheduledTime = earliestPossible;
@@ -49,10 +61,22 @@ public class BaselineGreedyScheduler implements RunwayScheduler{
 
                 runwayAvailableTime.put(bestRunwayId, earliestScheduledTime);
                 lastFlightOnRunway.put(bestRunwayId, f);
+                previousScheduledFlight = f;
+                nextFifoTime = earliestScheduledTime;
             }else{
                 f.setStatus(FlightRequest.FlightStatus.REJECTED);
             }
         }
-        return sortedFlights;
+        // Preserve the caller's queue order for display.
+        return flights;
+    }
+
+    private int getOccupancyTime(FlightRequest flight) {
+        switch (flight.getAircraftType()) {
+            case LIGHT: return 23;
+            case MEDIUM: return 30;
+            case HEAVY: return 45;
+            default: return 30;
+        }
     }
 }

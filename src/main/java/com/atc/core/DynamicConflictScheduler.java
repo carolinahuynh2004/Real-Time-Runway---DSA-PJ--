@@ -58,6 +58,14 @@ public class DynamicConflictScheduler implements RunwayScheduler {
                 scheduledResults.add(currentFlight);
             }
         }
+        // Keep the scheduler result in caller order. The GUI may build a separate
+        // display order without mutating the input list or this result.
+        Map<String, Integer> inputOrder = new HashMap<>();
+        for (int i = 0; i < flights.size(); i++) {
+            inputOrder.put(flights.get(i).getFlightId(), i);
+        }
+        scheduledResults.sort(Comparator.comparingInt(
+                flight -> inputOrder.getOrDefault(flight.getFlightId(), Integer.MAX_VALUE)));
         return scheduledResults;
     }
     // tim thoi diem som nhat co the gan slot bang cach tra cuu 0(logN) tren TreeMap
