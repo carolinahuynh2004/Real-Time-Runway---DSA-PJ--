@@ -94,14 +94,6 @@ public class MainFrame extends JFrame{
                     timelinePanel.setSimTime(simTime);
                     timelinePanel.repaint();
 
-                    if (removeLandedEmergencies()) {
-                        String schedulerName = activeScheduler instanceof DynamicConflictScheduler
-                                ? "Dynamic DSA" : "Baseline (FIFO)";
-                        executeScheduler(schedulerName + " (Emergency Completed)", activeScheduler, false);
-                        timelinePanel.resetFifoIndex();
-                        timelinePanel.setSimTime(simTime);
-                    }
-
                     if (timelinePanel.isFifoQueueComplete()) {
                         simFinished = true;
                         simRunning = false;
@@ -191,9 +183,9 @@ public class MainFrame extends JFrame{
             }
             FlightRequest inProgress = timelinePanel.getInProgressFlight();
             int emergencyTarget = 120;
-            if (inProgress != null) {
-                emergencyTarget = Math.max(emergencyTarget,
-                        inProgress.getScheduledTime() + getOccupancyTime(inProgress));
+            int latestActiveEnd = timelinePanel.getLatestActiveEndTime();
+            if (latestActiveEnd != Integer.MIN_VALUE) {
+                emergencyTarget = Math.max(emergencyTarget, latestActiveEnd + 180);
             }
             String emergencyId = String.format("EMG-%03d", emergencySequence++);
             FlightRequest emergency = new FlightRequest(emergencyId, FlightRequest.AircraftType.HEAVY,
@@ -238,7 +230,7 @@ public class MainFrame extends JFrame{
             controlPanel.setToggleWeatherText(badWeather ? "Normal Weather 1.0x" : "Bad Weather 1.5x");
             String modeName = fifoSequentialMode ? "FIFO" : "Dynamic DSA";
             com.atc.core.RunwayScheduler scheduler = fifoSequentialMode ? new BaselineGreedyScheduler() : new DynamicConflictScheduler();
-            executeScheduler(modeName + (badWeather ? " (BAD WEATHER 1.5x)" : " (NORMAL WEATHER 1.0x)"), scheduler);
+            executeScheduler(modeName + (badWeather ? " (BAD WEATHER 1.5x)" : " (NORMAL WEATHER 1.0x)"), scheduler, false);
         });
         controlPanel.setResetAction(e->{
             matrix.setWeatherMultiplier(1.0);
@@ -292,9 +284,26 @@ public class MainFrame extends JFrame{
         activeScheduler = scheduler;
         FlightRequest flightInProgress = restartSimulation ? null : timelinePanel.getInProgressFlight();
         List<FlightRequest> cloned = cloneFlights(currentFlights);
+        List<FlightRequest> fixedFlights = new ArrayList<>();
+        List<FlightRequest> toSchedule = new ArrayList<>();
+        for (FlightRequest flight : cloned) {
+            if (flight.getStatus() == FlightRequest.FlightStatus.COMPLETED
+                    || (flightInProgress != null && flight.getFlightId().equals(flightInProgress.getFlightId()))) {
+                fixedFlights.add(flight);
+            } else {
+                toSchedule.add(flight);
+            }
+        }
+        if (flightInProgress != null) {
+            int safeAfterActive = timelinePanel.getLatestActiveEndTime() + 180;
+            for (FlightRequest flight : toSchedule) {
+                flight.setTargetTime(Math.max(flight.getTargetTime(), safeAfterActive));
+            }
+        }
 
         long startTime = System.nanoTime();
-        List<FlightRequest> result = scheduler.schedule(cloned, runways, matrix);
+        List<FlightRequest> result = new ArrayList<>(fixedFlights);
+        result.addAll(scheduler.schedule(toSchedule, runways, matrix));
         if (flightInProgress != null) {
             for (FlightRequest updated : result) {
                 if (updated.getFlightId().equals(flightInProgress.getFlightId())) {
@@ -314,19 +323,13 @@ public class MainFrame extends JFrame{
         double memMb = memoryUsed / (1024.0 * 1024.0);
 
         ValidationResult validation = ScheduleValidator.validate(result, matrix);
-        List<FlightRequest> displayFlights = new ArrayList<>(result);
-        if (scheduler instanceof DynamicConflictScheduler) {
-            displayFlights.sort(Comparator
-                    .comparingInt((FlightRequest flight) ->
-                            flight.getStatus() == FlightRequest.FlightStatus.SCHEDULED
-                                    && flight.getAssignedRunwayId() != null ? 0 : 1)
-                    .thenComparingInt(flight -> flight.getStatus() == FlightRequest.FlightStatus.SCHEDULED
-                            ? flight.getScheduledTime() : 0)
-                    .thenComparing(Comparator.comparingInt(
-                            (FlightRequest flight) -> flight.getPriority().ordinal()).reversed())
-                    .thenComparingInt(FlightRequest::getTargetTime));
-        }
-        timelinePanel.updateTimeline(runways, displayFlights);
+        result.sort(Comparator.comparingInt(flight -> {
+            for (int i = 0; i < currentFlights.size(); i++)
+                if (currentFlights.get(i).getFlightId().equals(flight.getFlightId())) return i;
+            return Integer.MAX_VALUE;
+        }));
+        currentFlights = result;
+        timelinePanel.updateTimeline(runways, currentFlights);
         evidencePanel.updateMetrics(name, result, validation, timeMs, memMb);
 
         // Ensure immediate UI refresh
@@ -348,6 +351,10 @@ public class MainFrame extends JFrame{
         List<FlightRequest> copy = new ArrayList<>();
         for(FlightRequest f : list){
             copy.add(new FlightRequest(f.getFlightId(), f.getAircraftType(), f.getOperation(),f.getTargetTime(), f.getMaxDelay(), f.getPriority()));
+            FlightRequest c = copy.get(copy.size() - 1);
+            c.setStatus(f.getStatus());
+            c.setAssignedRunwayId(f.getAssignedRunwayId());
+            c.setScheduledTime(f.getScheduledTime());
         }
         return copy;
     }

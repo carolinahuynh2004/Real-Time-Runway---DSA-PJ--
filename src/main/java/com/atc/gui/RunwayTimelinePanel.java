@@ -76,6 +76,12 @@ public class RunwayTimelinePanel extends JPanel {
     /** Called by MainFrame timer to advance simulation time */
     public void setSimTime(double t) {
         this.simTime = t;
+        for (FlightRequest flight : scheduledFlights) {
+            if (flight.getStatus() == FlightRequest.FlightStatus.SCHEDULED
+                    && flight.getAssignedRunwayId() != null && simTime >= getLaneEndTime(flight)) {
+                flight.setStatus(FlightRequest.FlightStatus.COMPLETED);
+            }
+        }
         advanceFifoIndex();
     }
 
@@ -127,7 +133,8 @@ public class RunwayTimelinePanel extends JPanel {
     /** Check if all flights in FIFO queue have been processed */
     public boolean isFifoQueueComplete() {
         for (FlightRequest flight : scheduledFlights) {
-            if (isSchedulable(flight) && simTime < getLaneEndTime(flight)) return false;
+            if (flight.getStatus() == FlightRequest.FlightStatus.SCHEDULED
+                    && flight.getAssignedRunwayId() != null && simTime < getLaneEndTime(flight)) return false;
         }
         return true;
     }
@@ -137,6 +144,16 @@ public class RunwayTimelinePanel extends JPanel {
             if (isApproachingOrActive(flight)) return flight;
         }
         return null;
+    }
+
+    public int getLatestActiveEndTime() {
+        int latestEnd = Integer.MIN_VALUE;
+        for (FlightRequest flight : getFifoOrderedList()) {
+            if (isApproachingOrActive(flight)) {
+                latestEnd = Math.max(latestEnd, flight.getScheduledTime() + getOccupancyTime(flight));
+            }
+        }
+        return latestEnd;
     }
 
     public boolean hasFlightEnded(String flightId) {
@@ -408,7 +425,8 @@ public class RunwayTimelinePanel extends JPanel {
         int lane = getRunwayIndex(flight.getAssignedRunwayId());
         if (lane < 0) return;
         int y = startY + lane * ROW_HEIGHT + 12;
-        boolean active = simTime >= getDisplayScheduledTime(flight) - APPROACH_LEAD_TIME
+        boolean active = flight.getStatus() == FlightRequest.FlightStatus.SCHEDULED
+                && simTime >= getDisplayScheduledTime(flight) - APPROACH_LEAD_TIME
                 && simTime < getAnimEnd(flight);
         float progress = active && simTime >= flight.getScheduledTime() ? getProgress(flight) : 0f;
         Color base = active ? getBlockColor(flight) : new Color(226, 232, 240);
