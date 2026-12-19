@@ -8,15 +8,27 @@ import java.util.*;
 public class DynamicConflictScheduler implements RunwayScheduler {
     @Override 
     public List<FlightRequest> schedule(List<FlightRequest> flights, List<Runway> runways, SeparationMatrix matrix){
+        return schedule(flights, runways, matrix, Collections.emptyList());
+    }
+
+    /** Schedule new requests while preserving already fixed runway slots. */
+    public List<FlightRequest> schedule(List<FlightRequest> flights, List<Runway> runways,
+                                        SeparationMatrix matrix, List<FlightRequest> fixedFlights){
         if(runways.isEmpty() || flights.isEmpty())
             return flights;
+        Map<String, Integer> inputOrder = new HashMap<>();
+        for (int i = 0; i < flights.size(); i++) {
+            inputOrder.put(flights.get(i).getFlightId(), i);
+        }
         // 1.PriorityQueue(Min-Heap): Uu tien muc do khan cap (EMERGENCY>HIGH_CONNECT>NORMAL)
         // if at the same priority rank -> chuyen co TargetTime som hon, se duoc xu ly truoc
         PriorityQueue < FlightRequest> priorityQueue = new PriorityQueue<>((f1,f2)->{
             if (f1.getPriority() != f2.getPriority()){
                 return Integer.compare(f2.getPriority().ordinal(), f1.getPriority().ordinal());
             }
-            return Integer.compare(f1.getTargetTime(), f2.getTargetTime());
+            int targetOrder = Integer.compare(f1.getTargetTime(), f2.getTargetTime());
+            if (targetOrder != 0) return targetOrder;
+            return Integer.compare(inputOrder.get(f1.getFlightId()), inputOrder.get(f2.getFlightId()));
         }); 
         priorityQueue.addAll(flights);
 
@@ -24,6 +36,13 @@ public class DynamicConflictScheduler implements RunwayScheduler {
         Map<String, TreeMap<Integer, FlightRequest>> runwaySlots = new HashMap<>();
         for(Runway r : runways){
             runwaySlots.put(r.getRunwayId(), new TreeMap<>());
+        }
+        // Completed and already active flights still occupy a real slot in the
+        // separation plan. Seed them so newly scheduled flights cannot overlap them.
+        for (FlightRequest fixed : fixedFlights) {
+            if (fixed.getAssignedRunwayId() == null || fixed.getScheduledTime() < 0) continue;
+            TreeMap<Integer, FlightRequest> slots = runwaySlots.get(fixed.getAssignedRunwayId());
+            if (slots != null) slots.put(fixed.getScheduledTime(), fixed);
         }
         List<FlightRequest> scheduledResults = new ArrayList<>();
 
@@ -60,10 +79,6 @@ public class DynamicConflictScheduler implements RunwayScheduler {
         }
         // Keep the scheduler result in caller order. The GUI may build a separate
         // display order without mutating the input list or this result.
-        Map<String, Integer> inputOrder = new HashMap<>();
-        for (int i = 0; i < flights.size(); i++) {
-            inputOrder.put(flights.get(i).getFlightId(), i);
-        }
         scheduledResults.sort(Comparator.comparingInt(
                 flight -> inputOrder.getOrDefault(flight.getFlightId(), Integer.MAX_VALUE)));
         return scheduledResults;

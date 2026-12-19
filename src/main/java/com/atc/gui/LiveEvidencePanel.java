@@ -142,16 +142,22 @@ public class LiveEvidencePanel extends JPanel {
         } else {
             sb.append("[OK] Absolutely 0 error of safe distance!").append(NL);
         }
-        sb.append(NL).append("[LIST OF DELAYS / REJECTED]:").append(NL);
+        sb.append(NL).append("[FLIGHT STATUS]:").append(NL);
         for (FlightRequest f : results) {
-            if (f.getPriority() == FlightRequest.Priority.EMERGENCY) {
-                sb.append("[EMERGENCY] ").append(f.getFlightId()).append(": ")
-                        .append(f.getStatus()).append(NL);
+            String marker = f.getStatus() == FlightRequest.FlightStatus.REJECTED ? "[X]"
+                    : f.getStatus() == FlightRequest.FlightStatus.COMPLETED ? "[OK]" : "[ ]";
+            sb.append(marker).append(' ').append(f.getFlightId()).append(": ")
+                    .append(f.getStatus());
+            if (f.getStatus() == FlightRequest.FlightStatus.SCHEDULED) {
+                sb.append(" at ").append(f.getAssignedRunwayId()).append(" ")
+                        .append(f.getScheduledTime()).append('s');
             }
+            if (f.getPriority() == FlightRequest.Priority.EMERGENCY) sb.append(" (EMERGENCY)");
+            sb.append(NL);
             if (f.getStatus() == FlightRequest.FlightStatus.REJECTED) {
-                sb.append("[X] ").append(f.getFlightId()).append(": Rejected (Over Max Delay)").append(NL);
+                sb.append("    Rejected (no available slot within max delay)").append(NL);
             } else if (f.getDelay() > 0) {
-                sb.append("[!] ").append(f.getFlightId()).append(": Delay ").append(f.getDelay()).append("s").append(NL);
+                sb.append("    Delay: ").append(f.getDelay()).append("s").append(NL);
             }
         }
         logArea.setText(sb.toString());

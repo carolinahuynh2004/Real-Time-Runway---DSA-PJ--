@@ -146,6 +146,15 @@ public class RunwayTimelinePanel extends JPanel {
         return null;
     }
 
+    /** Flights that have entered approach or are currently using a runway. */
+    public List<FlightRequest> getInProgressFlights() {
+        List<FlightRequest> active = new ArrayList<>();
+        for (FlightRequest flight : getFifoOrderedList()) {
+            if (isApproachingOrActive(flight)) active.add(flight);
+        }
+        return active;
+    }
+
     public int getLatestActiveEndTime() {
         int latestEnd = Integer.MIN_VALUE;
         for (FlightRequest flight : getFifoOrderedList()) {
@@ -505,7 +514,7 @@ public class RunwayTimelinePanel extends JPanel {
             FlightRequest f = fifoList.get(i);
             int itemX = startX + i * (itemWidth + itemGap);
 
-            boolean isDone = i < currentFifoIndex;
+            boolean isDone = f.getStatus() == FlightRequest.FlightStatus.COMPLETED;
             // Real-time mode can have several active runway flights; step-by-step
             // mode highlights only its current queue item.
             boolean isActive = sequentialFifoMode

@@ -181,29 +181,31 @@ public class MainFrame extends JFrame{
                 JOptionPane.showMessageDialog(this, "Please input flight first!");
                 return;
             }
-            FlightRequest inProgress = timelinePanel.getInProgressFlight();
-            int emergencyTarget = 120;
-            int latestActiveEnd = timelinePanel.getLatestActiveEndTime();
-            if (latestActiveEnd != Integer.MIN_VALUE) {
-                emergencyTarget = Math.max(emergencyTarget, latestActiveEnd + 180);
-            }
+            List<FlightRequest> inProgress = timelinePanel.getInProgressFlights();
+            int emergencyTarget = (int) Math.ceil(simTime);
             String emergencyId = String.format("EMG-%03d", emergencySequence++);
             FlightRequest emergency = new FlightRequest(emergencyId, FlightRequest.AircraftType.HEAVY,
                     FlightRequest.Operation.LANDING, emergencyTarget, 300, FlightRequest.Priority.EMERGENCY);
-            String inProgressId = inProgress == null ? null : inProgress.getFlightId();
-            int insertAt = currentFlights.size();
-            if (inProgressId != null) {
-                for (int i = 0; i < currentFlights.size(); i++) {
-                    if (inProgressId.equals(currentFlights.get(i).getFlightId())) {
-                        insertAt = i + 1;
-                        break;
-                    }
+            for (FlightRequest active : inProgress) {
+                int activeEnd = active.getScheduledTime() + getOccupancyTime(active);
+                int clearance = matrix.getRequiredSeparation(active, emergency);
+                emergencyTarget = Math.max(emergencyTarget, activeEnd + clearance);
+            }
+            emergency.setTargetTime(emergencyTarget);
+            java.util.Set<String> activeIds = new java.util.HashSet<>();
+            for (FlightRequest active : inProgress) activeIds.add(active.getFlightId());
+            int insertAt = 0;
+            for (int i = 0; i < currentFlights.size(); i++) {
+                FlightRequest flight = currentFlights.get(i);
+                if (flight.getStatus() == FlightRequest.FlightStatus.COMPLETED
+                        || activeIds.contains(flight.getFlightId())) {
+                    insertAt = i + 1;
                 }
             }
             currentFlights.add(insertAt, emergency);
 
-            // Keep the emergency immediately after the current flight in the FIFO queue.
-            // The dynamic scheduler still gives it priority when assigning a runway slot.
+            // Put the emergency before flights that have not started; the scheduler
+            // still chooses a runway and checks separation before assigning its slot.
             executeScheduler("Dynamic DSA (Emergency Added)", new DynamicConflictScheduler(), false);
             timelinePanel.revealFlightInQueue(emergencyId);
         });
@@ -282,36 +284,54 @@ public class MainFrame extends JFrame{
             return;
         }
         activeScheduler = scheduler;
-        FlightRequest flightInProgress = restartSimulation ? null : timelinePanel.getInProgressFlight();
+        List<FlightRequest> flightsInProgress = restartSimulation
+                ? new ArrayList<>() : timelinePanel.getInProgressFlights();
+        java.util.Map<String, FlightRequest> fixedById = new java.util.HashMap<>();
+        for (FlightRequest flight : flightsInProgress) fixedById.put(flight.getFlightId(), flight);
         List<FlightRequest> cloned = cloneFlights(currentFlights);
         List<FlightRequest> fixedFlights = new ArrayList<>();
         List<FlightRequest> toSchedule = new ArrayList<>();
         for (FlightRequest flight : cloned) {
             if (flight.getStatus() == FlightRequest.FlightStatus.COMPLETED
-                    || (flightInProgress != null && flight.getFlightId().equals(flightInProgress.getFlightId()))) {
+                    || fixedById.containsKey(flight.getFlightId())) {
                 fixedFlights.add(flight);
             } else {
+                // A previous schedule may have left stale assignments or a REJECTED
+                // state. Recompute this flight from a clean request state.
+                flight.setAssignedRunwayId(null);
+                flight.setScheduledTime(-1);
+                flight.setStatus(FlightRequest.FlightStatus.QUEUED);
                 toSchedule.add(flight);
             }
         }
-        if (flightInProgress != null) {
-            int safeAfterActive = timelinePanel.getLatestActiveEndTime() + 180;
+        if (!restartSimulation) {
             for (FlightRequest flight : toSchedule) {
-                flight.setTargetTime(Math.max(flight.getTargetTime(), safeAfterActive));
+                int safeTarget = Math.max(flight.getTargetTime(), (int) Math.ceil(simTime));
+                for (FlightRequest active : flightsInProgress) {
+                    int activeEnd = active.getScheduledTime() + getOccupancyTime(active);
+                    int requiredGap = matrix.getRequiredSeparation(active, flight);
+                    safeTarget = Math.max(safeTarget, activeEnd + requiredGap);
+                }
+                flight.setTargetTime(safeTarget);
             }
         }
 
         long startTime = System.nanoTime();
         List<FlightRequest> result = new ArrayList<>(fixedFlights);
-        result.addAll(scheduler.schedule(toSchedule, runways, matrix));
-        if (flightInProgress != null) {
+        if (scheduler instanceof DynamicConflictScheduler) {
+            result.addAll(((DynamicConflictScheduler) scheduler).schedule(
+                    toSchedule, runways, matrix, fixedFlights));
+        } else {
+            result.addAll(scheduler.schedule(toSchedule, runways, matrix));
+        }
+        if (!flightsInProgress.isEmpty()) {
             for (FlightRequest updated : result) {
-                if (updated.getFlightId().equals(flightInProgress.getFlightId())) {
-                    // Keep the aircraft already in motion on its current runway and slot.
-                    updated.setAssignedRunwayId(flightInProgress.getAssignedRunwayId());
-                    updated.setScheduledTime(flightInProgress.getScheduledTime());
-                    updated.setStatus(flightInProgress.getStatus());
-                    break;
+                FlightRequest fixed = fixedById.get(updated.getFlightId());
+                if (fixed != null) {
+                    // Preserve every aircraft already on approach or using a runway.
+                    updated.setAssignedRunwayId(fixed.getAssignedRunwayId());
+                    updated.setScheduledTime(fixed.getScheduledTime());
+                    updated.setStatus(fixed.getStatus());
                 }
             }
         }
@@ -363,7 +383,7 @@ public class MainFrame extends JFrame{
         switch (flight.getAircraftType()) {
             case LIGHT: return 23;
             case MEDIUM: return 30;
-            case HEAVY: return 45;
+g            case HEAVY: return 45;
             default: return 30;
         }
     }
