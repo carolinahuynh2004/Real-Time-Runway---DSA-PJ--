@@ -383,7 +383,7 @@ public class MainFrame extends JFrame{
         switch (flight.getAircraftType()) {
             case LIGHT: return 23;
             case MEDIUM: return 30;
-g            case HEAVY: return 45;
+            case HEAVY: return 45;
             default: return 30;
         }
     }
