@@ -389,7 +389,6 @@ public class MainFrame extends JFrame{
     }
 
     public static void main(String[]args){
-        // Use standard Java Swing cross-platform look and feel (no external dependency)
         try {
             UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
         } catch (Exception ex) {

@@ -32,7 +32,7 @@ public class DynamicConflictScheduler implements RunwayScheduler {
         }); 
         priorityQueue.addAll(flights);
 
-        //2. TreeMap tren moi duong bang quan ly cac slot da cap phat(Key: ScheduledTime, Value: FlightRequest)
+        //2. TREEMAP tren moi duong bang quan ly cac slot da cap phat(Key: ScheduledTime, Value: FlightRequest)
         Map<String, TreeMap<Integer, FlightRequest>> runwaySlots = new HashMap<>();
         for(Runway r : runways){
             runwaySlots.put(r.getRunwayId(), new TreeMap<>());
